@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <base href="/roshtha-ai/">
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="الروشتة — اقرأ روشتة مكتوبة بخط اليد من صورة، واحصل على كل دواء بجرعته ومراته ومدته.">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="الروشتة">
+  <meta name="theme-color" content="#FAF6F1">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <link rel="icon" type="image/png" href="favicon.png"/>
+  <title>الروشتة · Roshtha</title>
+  <link rel="manifest" href="manifest.json">
+  <style>
+    html, body {
+      margin: 0; height: 100%; background: #FAF6F1;
+      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    #boot {
+      position: fixed; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 14px; padding: 28px;
+      box-sizing: border-box; color: #1E2A2B; text-align: center;
+    }
+    #boot .mark {
+      width: 96px; height: 96px; border-radius: 28px;
+      background: linear-gradient(135deg, #17857A, #0E655D);
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 14px 30px rgba(18, 115, 106, .22);
+    }
+    #boot .mark img { width: 54px; height: 54px; }
+    #boot .name { font-size: 24px; font-weight: 700; letter-spacing: .2px; }
+    #boot .hint { font-size: 13px; color: #6F7C7B; line-height: 1.9; max-width: 300px; }
+    #boot button {
+      margin-top: 6px; border: 0; border-radius: 16px; padding: 13px 26px;
+      background: linear-gradient(135deg, #17857A, #0E655D); color: #fff;
+      font-size: 15px; font-weight: 700; font-family: inherit;
+    }
+    #boot button[hidden] { display: none; }
+    .spinner {
+      width: 22px; height: 22px; border-radius: 50%;
+      border: 2.4px solid rgba(18, 115, 106, .18);
+      border-top-color: #12736A; animation: spin .9s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <div id="boot">
+    <div class="mark"><img src="icons/Icon-192.png" alt=""></div>
+    <div class="name">الروشتة</div>
+    <div class="spinner" id="boot-spin"></div>
+    <div class="hint" id="boot-hint">بيحمّل التطبيق…</div>
+    <button id="boot-retry" hidden onclick="location.replace(location.pathname + '?r=' + Date.now())">جرّب تاني</button>
+  </div>
+  <input id="photo-input" type="file" accept="image/*" style="position:fixed;width:1px;height:1px;opacity:0;left:-10px;top:-10px" />
+
+  <script>
+    /* Boot guard. It shows one calm loading screen and hides it on the first
+       frame. Nothing here prints steps or timings to the screen: the record is
+       kept in memory for `window.__bootReport()` in the console. Every path is
+       wrapped so the guard itself can never throw and hide the real cause. */
+    (function () {
+      var B = window.__boot = { t0: Date.now(), steps: [], errors: [], ready: false, shown: false };
+      function safe(fn) { try { fn(); } catch (e) { /* never let the guard throw */ } }
+      function now() { return Date.now() - B.t0; }
+      window.__step = function (name) {
+        safe(function () { B.steps.push(name + ' @' + now() + 'ms'); });
+      };
+      window.__bootError = function (msg) {
+        safe(function () {
+          B.errors.push(String(msg).slice(0, 300));
+          console.warn('[roshtha]', msg);
+        });
+      };
+      window.__bootReport = function () {
+        return {
+          ready: B.ready,
+          elapsedMs: now(),
+          steps: B.steps.slice(),
+          errors: B.errors.slice(),
+          online: navigator.onLine,
+          canvas: (function () {
+            var c = document.querySelector('canvas');
+            return c ? c.width + 'x' + c.height : 'none';
+          })(),
+          userAgent: navigator.userAgent
+        };
+      };
+      window.addEventListener('error', function (e) {
+        safe(function () {
+          if (e && e.target && e.target.tagName && (e.target.src || e.target.href)) {
+            var src = (e.target.src || e.target.href || '').split('/').slice(-2).join('/');
+            B.errors.push('resource: ' + src);
+          } else {
+            B.errors.push(((e && e.message) || 'error').slice(0, 200));
+          }
+        });
+      }, true);
+      window.addEventListener('unhandledrejection', function (e) {
+        safe(function () {
+          var r = e && e.reason;
+          B.errors.push('promise: ' + ((r && (r.message || r.code)) || String(r)).slice(0, 160));
+        });
+      });
+
+      function done() {
+        if (B.ready) return;
+        B.ready = true;
+        safe(function () {
+          var b = document.getElementById('boot');
+          if (b) b.parentNode.removeChild(b);
+        });
+      }
+      window.__ready = done;
+      window.addEventListener('flutter-first-frame', done);
+
+      var poll = setInterval(function () {
+        safe(function () {
+          if (B.ready) { clearInterval(poll); return; }
+          var cv = document.querySelector('canvas');
+          if (cv && cv.width > 0) done();
+        });
+      }, 500);
+
+      // A slow phone is normal; say so calmly, and only offer a retry when the
+      // wait has clearly failed.
+      setTimeout(function () {
+        safe(function () {
+          if (B.ready) return;
+          var h = document.getElementById('boot-hint');
+          if (h) h.textContent = 'التحميل واخد وقت أطول من المتوقع…';
+        });
+      }, 20000);
+      setTimeout(function () {
+        safe(function () {
+          if (B.ready) return;
+          var h = document.getElementById('boot-hint');
+          var btn = document.getElementById('boot-retry');
+          var sp = document.getElementById('boot-spin');
+          if (h) h.textContent = 'التطبيق مفتحش. اتأكد من الاتصال وجرّب تاني.';
+          if (btn) btn.hidden = false;
+          if (sp) sp.style.display = 'none';
+        });
+      }, 45000);
+      window.__step('html');
+    })();
+
+    // A service worker from an older build could serve a stale app shell, which
+    // looks exactly like "it never loads". Drop any registration we find.
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations().then(function (rs) {
+        rs.forEach(function (r) { r.unregister(); });
+      }).catch(function () {});
+    }
+  </script>
+
+  <!-- Firebase SDK is served from this repo: no third-party script is loaded,
+       and it is deferred so it can never delay the first frame. -->
+  <script defer src="vendor/firebase-app-compat.js" onerror="__bootError('firebase-app: failed to load')"></script>
+  <script defer src="vendor/firebase-auth-compat.js" onerror="__bootError('firebase-auth: failed to load')"></script>
+  <script defer src="vendor/firebase-firestore-compat.js" onerror="__bootError('firebase-firestore: failed to load')"></script>
+  <script defer src="firebase-config.js" onerror="__bootError('firebase-config: failed to load')"></script>
+  <script>
+    (function () {
+      var tries = 0;
+      var iv = setInterval(function () {
+        tries++;
+        if (window.FB && window.FB.ready) {
+          clearInterval(iv);
+          window.FB.ready.then(function (uid) {
+            window.__fbState = uid ? 'signed-in' : 'no-auth';
+            __step('firebase-ready');
+          }).catch(function () { window.__fbState = 'auth-failed'; });
+        } else if (tries > 40) {
+          clearInterval(iv);
+          window.__fbState = 'not-initialized';
+        }
+      }, 100);
+    })();
+  </script>
+
+  <script>
+    // File picker bridge. The picked image is buffered so Dart can poll for it;
+    // polling removes any race between the browser firing `change` and the app
+    // registering a handler.
+    (function () {
+      window.__photo = null;
+      window.openPhotoPicker = function () {
+        var input = document.getElementById('photo-input');
+        input.value = '';
+        input.click();
+      };
+      window.takePhoto = function () {
+        var d = window.__photo;
+        window.__photo = null;
+        return d;
+      };
+      var input = document.getElementById('photo-input');
+      input.addEventListener('change', function () {
+        var f = input.files && input.files[0];
+        if (!f) return;
+        var fr = new FileReader();
+        fr.onload = function () { window.__photo = fr.result; };
+        fr.readAsDataURL(f);
+      });
+    })();
+  </script>
+
+  <script>
+    // Render the app with the CanvasKit build that ships in this repo, so the
+    // first frame never waits on a third-party CDN. Chrome gets the smaller
+    // Chromium build of the same engine.
+    (function () {
+      var ua = navigator.userAgent || '';
+      var chromium = /Chrome\/|Chromium|Edg\//.test(ua) && !/OPR\//.test(ua);
+      var base = chromium ? 'canvaskit/chromium/' : 'canvaskit/';
+      window.__bootEngine = base;
+      window.flutterConfiguration = { canvasKitBaseUrl: base };
+      window.__step('engine ' + base);
+    })();
+  </script>
+  <script src="flutter_bootstrap.js" onload="__step('bootstrap-loaded')" onerror="__bootError('flutter_bootstrap.js: failed to load')"></script>
+</body>
+</html>
