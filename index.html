@@ -211,6 +211,43 @@
   </script>
 
   <script>
+    // Clipboard bridge. Called straight from the tap handler so the browser
+    // still sees a user gesture; falls back to a hidden textarea when the
+    // async clipboard API is missing or refused.
+    (function () {
+      function fallback(t) {
+        try {
+          var ta = document.createElement('textarea');
+          ta.value = t;
+          ta.setAttribute('readonly', '');
+          ta.style.position = 'fixed';
+          ta.style.top = '-1000px';
+          document.body.appendChild(ta);
+          ta.select();
+          ta.setSelectionRange(0, t.length);
+          var ok = document.execCommand('copy');
+          document.body.removeChild(ta);
+          return !!ok;
+        } catch (e) {
+          return false;
+        }
+      }
+      window.copyText = function (t) {
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            return navigator.clipboard.writeText(t).then(function () {
+              return true;
+            }).catch(function () {
+              return fallback(t);
+            });
+          }
+        } catch (e) { /* fall through */ }
+        return Promise.resolve(fallback(t));
+      };
+    })();
+  </script>
+
+  <script>
     // Render the app with the CanvasKit build that ships in this repo, so the
     // first frame never waits on a third-party CDN. Chrome gets the smaller
     // Chromium build of the same engine.
