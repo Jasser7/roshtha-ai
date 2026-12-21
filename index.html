@@ -211,6 +211,21 @@
   </script>
 
   <script>
+    // Opens an external link in a new tab, straight from the tap handler so the
+    // popup blocker sees a user gesture.
+    (function () {
+      window.openLink = function (u) {
+        try {
+          var w = window.open(u, '_blank', 'noopener');
+          return !!w;
+        } catch (e) {
+          return false;
+        }
+      };
+    })();
+  </script>
+
+  <script>
     // Clipboard bridge. Called straight from the tap handler so the browser
     // still sees a user gesture; falls back to a hidden textarea when the
     // async clipboard API is missing or refused.
